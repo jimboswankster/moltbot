@@ -58,6 +58,7 @@ import { classifyErrorForUser } from "./error-classify.js";
 import { buildInlineKeyboard } from "./send.js";
 
 const EMPTY_RESPONSE_FALLBACK = "No response generated. Please try again.";
+const TELEGRAM_BOT_COMMAND_LIMIT = 100;
 
 type TelegramNativeCommandContext = Context & { match?: string };
 
@@ -312,6 +313,9 @@ export const registerTelegramNativeCommands = ({
         provider: "telegram",
       })
     : [];
+  const baseNativeCommandCount = nativeEnabled
+    ? listNativeCommandSpecsForConfig(cfg, { provider: "telegram" }).length
+    : 0;
   const reservedCommands = new Set(
     listNativeCommandSpecs().map((command) => command.name.toLowerCase()),
   );
@@ -364,20 +368,38 @@ export const registerTelegramNativeCommands = ({
     existingCommands.add(normalized);
     pluginCommands.push({ command: normalized, description });
   }
+  const nativeMenuCommands = nativeCommands.map((command) => ({
+    command: command.name,
+    description: command.description,
+  }));
   const allCommands: Array<{ command: string; description: string }> = [
-    ...nativeCommands.map((command) => ({
-      command: command.name,
-      description: command.description,
-    })),
+    ...nativeMenuCommands,
     ...pluginCommands,
     ...customCommands,
   ];
+  const prioritizedCommands =
+    allCommands.length > TELEGRAM_BOT_COMMAND_LIMIT
+      ? [
+          ...nativeMenuCommands.slice(0, baseNativeCommandCount),
+          ...pluginCommands,
+          ...customCommands,
+          ...nativeMenuCommands.slice(baseNativeCommandCount),
+        ]
+      : allCommands;
+  const menuCommands = prioritizedCommands.slice(0, TELEGRAM_BOT_COMMAND_LIMIT);
 
-  if (allCommands.length > 0) {
+  if (allCommands.length > TELEGRAM_BOT_COMMAND_LIMIT) {
+    runtime.log?.(
+      `Telegram supports at most ${TELEGRAM_BOT_COMMAND_LIMIT} commands; ` +
+        `registered ${TELEGRAM_BOT_COMMAND_LIMIT} prioritized commands and omitted ${allCommands.length - TELEGRAM_BOT_COMMAND_LIMIT} lower-priority entries.`,
+    );
+  }
+
+  if (menuCommands.length > 0) {
     withTelegramApiErrorLogging({
       operation: "setMyCommands",
       runtime,
-      fn: () => bot.api.setMyCommands(allCommands),
+      fn: () => bot.api.setMyCommands(menuCommands),
     }).catch(() => {});
 
     if (typeof (bot as unknown as { command?: unknown }).command !== "function") {
