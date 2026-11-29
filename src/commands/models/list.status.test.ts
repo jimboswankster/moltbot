@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => {
 
   return {
     store,
+    runAuthProbes: vi.fn(),
     resolveOpenClawAgentDir: vi.fn().mockReturnValue("/tmp/openclaw-agent"),
     resolveAgentDir: vi.fn().mockReturnValue("/tmp/openclaw-agent"),
     resolveAgentModelPrimary: vi.fn().mockReturnValue(undefined),
@@ -114,6 +115,11 @@ vi.mock("../../config/config.js", async (importOriginal) => {
     loadConfig: mocks.loadConfig,
   };
 });
+
+vi.mock("./list.probe.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./list.probe.js")>()),
+  runAuthProbes: mocks.runAuthProbes,
+}));
 
 import { modelsStatusCommand } from "./list.js";
 
@@ -227,6 +233,22 @@ describe("modelsStatusCommand auth overview", () => {
       'Unknown agent id "unknown".',
     );
   });
+  it.each([
+    [[], 1],
+    [[{ provider: "anthropic", status: "billing" }], 1],
+    [[{ provider: "anthropic", status: "ok" }], 0],
+  ])("uses the selected live probe result for --check: %j", async (results, expected) => {
+    const localRuntime = { log: vi.fn(), error: vi.fn(), exit: vi.fn() };
+    mocks.runAuthProbes.mockResolvedValueOnce({ totalTargets: results.length, results });
+
+    await modelsStatusCommand(
+      { check: true, json: true, probe: true, probeProvider: "anthropic" },
+      localRuntime as never,
+    );
+
+    expect(localRuntime.exit).toHaveBeenCalledWith(expected);
+  });
+
   it("exits non-zero when auth is missing", async () => {
     const originalProfiles = { ...mocks.store.profiles };
     mocks.store.profiles = {};
