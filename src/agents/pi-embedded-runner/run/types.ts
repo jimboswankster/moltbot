@@ -48,6 +48,7 @@ export type EmbeddedRunAttemptParams = {
   disableTools?: boolean;
   provider: string;
   modelId: string;
+  compactCronContext?: boolean;
   model: Model<Api>;
   authStorage: AuthStorage;
   modelRegistry: ModelRegistry;

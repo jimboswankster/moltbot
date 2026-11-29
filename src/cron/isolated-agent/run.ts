@@ -490,6 +490,7 @@ export async function runCronIsolatedAgentTurn(params: {
           providerOverride === routedProvider && modelOverride === routedModel
             ? (params.lane ?? "cron")
             : `fallback:${providerOverride}/${modelOverride}`;
+        const compactCronContext = routeLocked && providerOverride === "local-dgx";
         return runEmbeddedPiAgent({
           sessionId: cronSession.sessionEntry.sessionId,
           sessionKey: agentSessionKey,
@@ -510,6 +511,7 @@ export async function runCronIsolatedAgentTurn(params: {
           requireExplicitMessageTarget: true,
           disableMessageTool: deliveryRequested,
           preserveRequestedModel: routeLocked,
+          compactCronContext,
         });
       },
     });

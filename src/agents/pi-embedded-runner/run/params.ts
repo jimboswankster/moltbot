@@ -98,6 +98,7 @@ export type RunEmbeddedPiAgentParams = {
   lane?: string;
   trustedTaskClass?: string;
   preserveRequestedModel?: boolean;
+  compactCronContext?: boolean;
   enqueue?: typeof enqueueCommand;
   extraSystemPrompt?: string;
   streamParams?: AgentStreamParams;
