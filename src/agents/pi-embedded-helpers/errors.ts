@@ -466,6 +466,7 @@ const ERROR_PATTERNS = {
     "plans & billing",
   ],
   auth: [
+    /\bAPI_KEY_INVALID\b/i,
     /invalid[_ ]?api[_ ]?key/,
     "incorrect api key",
     "invalid token",

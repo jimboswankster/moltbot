@@ -72,7 +72,7 @@ export function registerModelsCli(program: Command) {
     .option("--plain", "Plain output", false)
     .option(
       "--check",
-      "Exit non-zero if auth is expiring/expired (1=expired/missing, 2=expiring)",
+      "Exit non-zero for failed auth or live probes (1=failed/missing, 2=expiring)",
       false,
     )
     .option("--probe", "Probe configured provider auth (live)", false)

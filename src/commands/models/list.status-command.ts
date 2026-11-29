@@ -314,6 +314,18 @@ export async function modelsStatusCommand(
   })();
 
   const checkStatus = (() => {
+    if (probeSummary) {
+      const probeFailed =
+        probeSummary.totalTargets === 0 ||
+        probeSummary.results.length === 0 ||
+        probeSummary.results.some((result) => result.status !== "ok");
+      if (probeFailed) {
+        return 1;
+      }
+      if (opts.probeProvider?.trim() || probeProfileIds.length > 0) {
+        return 0;
+      }
+    }
     const hasExpiredOrMissing =
       oauthProfiles.some((profile) => ["expired", "missing"].includes(profile.status)) ||
       missingProvidersInUse.length > 0;

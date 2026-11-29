@@ -40,7 +40,7 @@ export type AuthProbeResult = {
   model?: string;
   profileId?: string;
   label: string;
-  source: "profile" | "env" | "models.json";
+  source: "profile" | "env" | "models.json" | "none";
   mode?: string;
   status: AuthProbeStatus;
   error?: string;
@@ -254,6 +254,16 @@ function buildProbeTargets(params: {
       const envKey = resolveEnvApiKey(providerKey);
       const customKey = getCustomProviderApiKey(cfg, providerKey);
       if (!envKey && !customKey) {
+        if (providerFilterKey === providerKey) {
+          results.push({
+            provider: providerKey,
+            model: model ? `${model.provider}/${model.model}` : undefined,
+            label: "auth",
+            source: "none",
+            status: "auth",
+            error: "No credentials configured for the selected provider.",
+          });
+        }
         continue;
       }
 
@@ -317,13 +327,15 @@ async function probeTarget(params: {
 
   const start = Date.now();
   try {
-    await runEmbeddedPiAgent({
+    const result = await runEmbeddedPiAgent({
       sessionId,
       sessionFile,
       workspaceDir,
       agentDir,
       config: cfg,
       prompt: PROBE_PROMPT,
+      disableTools: true,
+      preserveRequestedModel: true,
       provider: target.model.provider,
       model: target.model.model,
       authProfileId: target.profileId,
@@ -336,6 +348,21 @@ async function probeTarget(params: {
       verboseLevel: "off",
       streamParams: { maxTokens },
     });
+    const failedPayload = result.payloads?.find((payload) => payload.isError);
+    if (result.meta.aborted || result.meta.error || failedPayload) {
+      throw new Error(result.meta.error?.message ?? failedPayload?.text ?? "Probe was aborted.");
+    }
+    const effective = result.meta.agentMeta;
+    if (
+      effective?.provider !== target.model.provider ||
+      (effective.model !== target.model.model &&
+        effective.model !== `${target.model.provider}/${target.model.model}`)
+    ) {
+      throw new Error("Probe did not run on the requested provider and model.");
+    }
+    if (!result.payloads?.some((payload) => payload.text?.trim())) {
+      throw new Error("Probe returned no visible model response.");
+    }
     return {
       provider: target.provider,
       model: `${target.model.provider}/${target.model.model}`,
