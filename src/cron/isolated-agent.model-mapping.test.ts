@@ -384,10 +384,12 @@ describe("runCronIsolatedAgentTurn route-locked jobs", () => {
         provider?: string;
         model?: string;
         preserveRequestedModel?: boolean;
+        compactCronContext?: boolean;
       };
       expect(call?.provider).toBe("local-dgx");
       expect(call?.model).toBe("nemotron-nano-worker");
       expect(call?.preserveRequestedModel).toBe(true);
+      expect(call?.compactCronContext).toBe(true);
     });
   });
 
@@ -444,9 +446,11 @@ describe("runCronIsolatedAgentTurn route-locked jobs", () => {
       const call = vi.mocked(runEmbeddedPiAgent).mock.calls.at(-1)?.[0] as {
         provider?: string;
         preserveRequestedModel?: boolean;
+        compactCronContext?: boolean;
       };
       expect(call?.provider).toBe("openai-codex");
       expect(call?.preserveRequestedModel).toBe(false);
+      expect(call?.compactCronContext).toBe(false);
     });
   });
 });

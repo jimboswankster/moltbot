@@ -498,6 +498,7 @@ export async function runEmbeddedPiAgent(
             onAgentEvent: params.onAgentEvent,
             extraSystemPrompt: activeExtraSystemPrompt,
             streamParams: params.streamParams,
+            compactCronContext: params.compactCronContext,
             inputSource: params.inputSource,
             ownerNumbers: params.ownerNumbers,
             enforceFinalTag: params.enforceFinalTag,

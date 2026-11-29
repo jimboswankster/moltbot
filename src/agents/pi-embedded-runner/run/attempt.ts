@@ -382,6 +382,7 @@ export async function runEmbeddedAttempt(
       await resolveBootstrapContextForRun({
         workspaceDir: effectiveWorkspace,
         config: params.config,
+        maxChars: params.compactCronContext ? 4_000 : undefined,
         sessionKey: params.sessionKey,
         sessionId: params.sessionId,
         warn: makeBootstrapWarn({ sessionLabel, warn: (message) => log.warn(message) }),
@@ -530,7 +531,8 @@ export async function runEmbeddedAttempt(
       },
     });
     const isDefaultAgent = sessionAgentId === defaultAgentId;
-    const promptMode = isSubagentSessionKey(params.sessionKey) ? "minimal" : "full";
+    const promptMode =
+      params.compactCronContext || isSubagentSessionKey(params.sessionKey) ? "minimal" : "full";
     const docsPath = await resolveOpenClawDocsPath({
       workspaceDir: effectiveWorkspace,
       argv1: process.argv[1],
@@ -543,7 +545,14 @@ export async function runEmbeddedAttempt(
       workspaceDir: effectiveWorkspace,
       defaultThinkLevel: params.thinkLevel,
       reasoningLevel: params.reasoningLevel ?? "off",
-      extraSystemPrompt: params.extraSystemPrompt,
+      extraSystemPrompt: params.compactCronContext
+        ? [
+            params.extraSystemPrompt,
+            "This run has a compact bootstrap. Read the full workspace policy before changing state.",
+          ]
+            .filter(Boolean)
+            .join("\n")
+        : params.extraSystemPrompt,
       ownerNumbers: params.ownerNumbers,
       reasoningTagHint,
       heartbeatPrompt: isDefaultAgent
@@ -859,7 +868,9 @@ export async function runEmbeddedAttempt(
           ? systemPromptText.length + mcSessionMemory.length + 80 // 80 chars for [SESSION MEMORY] wrapper
           : systemPromptText.length;
         const systemPromptTokens = Math.ceil(effectiveSystemPromptChars / 4);
-        const outputReserveTokens = params.streamParams?.maxTokens ?? 4096;
+        const outputReserveTokens =
+          params.streamParams?.maxTokens ??
+          (params.compactCronContext ? Math.min(params.model.maxTokens, 4096) : 4096);
         const inputCapRules = params.config?.agents?.defaults?.tokenBudget?.inputCaps;
         const providerInputCapRule = resolveProviderInputCapRule(
           inputCapRules,
