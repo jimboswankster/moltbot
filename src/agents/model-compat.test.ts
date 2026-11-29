@@ -35,6 +35,14 @@ describe("normalizeModelCompat", () => {
     expect(normalized.compat).toBeUndefined();
   });
 
+  it("uses DGX's qualified wire ID and preserves the catalog entry", () => {
+    const model = { ...baseModel(), provider: "local-dgx", id: "nemotron-nano-worker" };
+    const normalized = normalizeModelCompat(model);
+    expect(normalized.id).toBe("local-dgx/nemotron-nano-worker");
+    expect(normalizeModelCompat(normalized).id).toBe(normalized.id);
+    expect(model.id).toBe("nemotron-nano-worker");
+  });
+
   it("does not override explicit z.ai compat false", () => {
     const model = baseModel();
     model.compat = { supportsDeveloperRole: false };

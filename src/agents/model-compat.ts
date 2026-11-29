@@ -5,6 +5,10 @@ function isOpenAiCompletionsModel(model: Model<Api>): model is Model<"openai-com
 }
 
 export function normalizeModelCompat(model: Model<Api>): Model<Api> {
+  if (model.provider === "local-dgx" && isOpenAiCompletionsModel(model)) {
+    // OpenClaw's route strips the provider segment. DGX's HTTP API uses it in the model ID.
+    return model.id.startsWith("local-dgx/") ? model : { ...model, id: `local-dgx/${model.id}` };
+  }
   const baseUrl = model.baseUrl ?? "";
   const isZai = model.provider === "zai" || baseUrl.includes("api.z.ai");
   if (!isZai || !isOpenAiCompletionsModel(model)) {

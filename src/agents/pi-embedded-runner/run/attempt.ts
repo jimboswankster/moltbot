@@ -323,6 +323,15 @@ async function appendTokenBudgetTelemetryEvent(
   await fs.appendFile(filePath, `${JSON.stringify(event)}\n`, "utf8");
 }
 
+const COMPACT_CRON_BASE_TOOLS = new Set(["read", "write", "edit", "exec", "command", "process"]);
+
+function selectCompactCronTools<T extends { name: string }>(tools: T[], prompt: string): T[] {
+  // Tool definitions consume the backend's context as well as the prompt itself.
+  // Keep basic workspace tools and the extra tools a job explicitly names.
+  const mentioned = new Set(prompt.toLowerCase().match(/[a-z][a-z0-9_-]*/g) ?? []);
+  return tools.filter((tool) => COMPACT_CRON_BASE_TOOLS.has(tool.name) || mentioned.has(tool.name));
+}
+
 export async function runEmbeddedAttempt(
   params: EmbeddedRunAttemptParams,
 ): Promise<EmbeddedRunAttemptResult> {
@@ -382,6 +391,7 @@ export async function runEmbeddedAttempt(
       await resolveBootstrapContextForRun({
         workspaceDir: effectiveWorkspace,
         config: params.config,
+        maxChars: params.compactCronContext ? 2_500 : undefined,
         sessionKey: params.sessionKey,
         sessionId: params.sessionId,
         warn: makeBootstrapWarn({ sessionLabel, warn: (message) => log.warn(message) }),
@@ -433,7 +443,15 @@ export async function runEmbeddedAttempt(
           modelHasVision,
           runId: params.runId,
         });
-    const tools = sanitizeToolsForGoogle({ tools: toolsRaw, provider: params.provider });
+    const runTools = params.compactCronContext
+      ? selectCompactCronTools(toolsRaw, params.prompt)
+      : toolsRaw;
+    const tools = sanitizeToolsForGoogle({ tools: runTools, provider: params.provider });
+    if (params.compactCronContext) {
+      log.info(
+        `compact cron context: ${tools.length}/${toolsRaw.length} tool definitions included; runId=${params.runId}`,
+      );
+    }
     logToolSchemasForGoogle({ tools, provider: params.provider });
     console.log(
       `[attempt] checkpoint 7: tools created (${tools.length} tools) runId=${params.runId}`,
@@ -530,7 +548,8 @@ export async function runEmbeddedAttempt(
       },
     });
     const isDefaultAgent = sessionAgentId === defaultAgentId;
-    const promptMode = isSubagentSessionKey(params.sessionKey) ? "minimal" : "full";
+    const promptMode =
+      params.compactCronContext || isSubagentSessionKey(params.sessionKey) ? "minimal" : "full";
     const docsPath = await resolveOpenClawDocsPath({
       workspaceDir: effectiveWorkspace,
       argv1: process.argv[1],
@@ -543,7 +562,14 @@ export async function runEmbeddedAttempt(
       workspaceDir: effectiveWorkspace,
       defaultThinkLevel: params.thinkLevel,
       reasoningLevel: params.reasoningLevel ?? "off",
-      extraSystemPrompt: params.extraSystemPrompt,
+      extraSystemPrompt: params.compactCronContext
+        ? [
+            params.extraSystemPrompt,
+            "This run has a compact bootstrap. Read the full workspace policy before changing state.",
+          ]
+            .filter(Boolean)
+            .join("\n")
+        : params.extraSystemPrompt,
       ownerNumbers: params.ownerNumbers,
       reasoningTagHint,
       heartbeatPrompt: isDefaultAgent
@@ -859,7 +885,9 @@ export async function runEmbeddedAttempt(
           ? systemPromptText.length + mcSessionMemory.length + 80 // 80 chars for [SESSION MEMORY] wrapper
           : systemPromptText.length;
         const systemPromptTokens = Math.ceil(effectiveSystemPromptChars / 4);
-        const outputReserveTokens = params.streamParams?.maxTokens ?? 4096;
+        const outputReserveTokens =
+          params.streamParams?.maxTokens ??
+          (params.compactCronContext ? Math.min(params.model.maxTokens, 4096) : 4096);
         const inputCapRules = params.config?.agents?.defaults?.tokenBudget?.inputCaps;
         const providerInputCapRule = resolveProviderInputCapRule(
           inputCapRules,
