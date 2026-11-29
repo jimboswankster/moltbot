@@ -464,3 +464,18 @@ describe("getApiKeyForModel", () => {
     }
   });
 });
+
+describe("Gemini API environment auth", () => {
+  it("uses the governed Google key name when the explicit Gemini key is absent", async () => {
+    vi.stubEnv("GEMINI_API_KEY", "");
+    vi.stubEnv("GOOGLE_API_KEY", "fixture-google");
+    try {
+      const { resolveEnvApiKey } = await import("./model-auth.js");
+      expect(resolveEnvApiKey("google")?.source).toContain("GOOGLE_API_KEY");
+      vi.stubEnv("GEMINI_API_KEY", "fixture-gemini");
+      expect(resolveEnvApiKey("google")?.source).toContain("GEMINI_API_KEY");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
