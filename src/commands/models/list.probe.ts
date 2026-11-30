@@ -267,8 +267,8 @@ function buildProbeTargets(params: {
         continue;
       }
 
-      const label = envKey ? "env" : "models.json";
       const source = envKey ? "env" : "models.json";
+      const label = providerKey === "google" ? (envKey?.source ?? source) : source;
       const mode = envKey?.source.includes("OAUTH_TOKEN") ? "oauth" : "api_key";
 
       if (!model) {

@@ -41,10 +41,16 @@ describe("runAuthProbes", () => {
     [{ provider: "other", model }, [{ text: "OK" }], "unknown"],
     [{ provider: "google", model }, [{ text: "OK" }], "ok"],
   ])("pins the selected route and checks the reply, %j", async (agentMeta, payloads, status) => {
-    mocks.envKey.mockReturnValueOnce({ source: "env: GEMINI_API_KEY" });
+    mocks.envKey.mockReturnValueOnce({
+      apiKey: "fixture-canonical",
+      source: "env: GOOGLE_AI_API_KEY",
+    });
     mocks.run.mockResolvedValueOnce({ meta: { agentMeta }, payloads });
     const summary = await probe();
-    expect(summary.results).toMatchObject([{ status }]);
+    expect(summary.results).toMatchObject([
+      { status, source: "env", label: "env: GOOGLE_AI_API_KEY" },
+    ]);
+    expect(JSON.stringify(summary)).not.toContain("fixture-canonical");
     expect(mocks.run).toHaveBeenLastCalledWith(
       expect.objectContaining({
         provider: "google",

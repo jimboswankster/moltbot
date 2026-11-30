@@ -261,7 +261,7 @@ export function resolveEnvApiKey(provider: string): EnvApiKeyResult | null {
   }
 
   if (normalized === "google") {
-    return pick("GEMINI_API_KEY") ?? pick("GOOGLE_API_KEY");
+    return pick("GOOGLE_AI_API_KEY") ?? pick("GEMINI_API_KEY") ?? pick("GOOGLE_API_KEY");
   }
 
   if (normalized === "google-vertex") {
