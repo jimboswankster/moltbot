@@ -221,6 +221,33 @@ describe("runWithModelFallback", () => {
     expect(run.mock.calls[1]?.[1]).toBe("claude-haiku-3-5");
   });
 
+  it("honors provider retry delays expressed in minutes within the existing cooldown cap", async () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    const run = vi
+      .fn()
+      .mockRejectedValueOnce(
+        Object.assign(new Error("Usage limit reached. Try again in ~8857 min."), { status: 429 }),
+      )
+      .mockResolvedValue("ok");
+    const args = { cfg: makeCfg(), provider: "openai", model: "gpt-4.1-mini", run };
+
+    try {
+      await runWithModelFallback(args);
+      now.mockReturnValue(now() + 120_000);
+      run.mockClear();
+      const result = await runWithModelFallback(args);
+      expect(run.mock.calls).toEqual([["anthropic", "claude-haiku-3-5"]]);
+      expect(result.attempts[0]?.error).toContain("780s remaining");
+
+      now.mockReturnValue(now() + 780_000);
+      run.mockClear();
+      await runWithModelFallback(args);
+      expect(run.mock.calls).toEqual([["openai", "gpt-4.1-mini"]]);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it("skips providers when all profiles are in cooldown", async () => {
     const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-auth-"));
     const provider = `cooldown-test-${crypto.randomUUID()}`;

@@ -74,31 +74,24 @@ function getCandidateCooldownRemainingMs(provider: string, model: string): numbe
   return remaining;
 }
 
-function setCandidateCooldown(provider: string, model: string, cooldownMs: number): void {
+function setCandidateCooldown(provider: string, model: string, cooldownMs: number): number {
   const safeMs = Math.max(1_000, Math.min(cooldownMs, 15 * 60 * 1000));
   candidateCooldownUntil.set(candidateKey(provider, model), Date.now() + safeMs);
+  return safeMs;
 }
 
 function parseRetryDelayMs(message: string): number | null {
-  if (!message) {
+  const textDelay = message.match(
+    /(?:please retry|try again) in\s*~?([0-9]+(?:\.[0-9]+)?)\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h)\b/i,
+  );
+  const rawSeconds = message.match(/"retryDelay"\s*:\s*"([0-9]+(?:\.[0-9]+)?)s"/i)?.[1];
+  const amount = Number(textDelay?.[1] ?? rawSeconds);
+  if (!Number.isFinite(amount) || amount <= 0) {
     return null;
   }
-  const patterns = [
-    /please retry in\s+([0-9]+(?:\.[0-9]+)?)s/i,
-    /"retryDelay"\s*:\s*"([0-9]+(?:\.[0-9]+)?)s"/i,
-  ];
-  for (const pattern of patterns) {
-    const match = message.match(pattern);
-    if (!match?.[1]) {
-      continue;
-    }
-    const seconds = Number.parseFloat(match[1]);
-    if (!Number.isFinite(seconds) || seconds <= 0) {
-      continue;
-    }
-    return Math.round(seconds * 1000);
-  }
-  return null;
+  const unit = textDelay?.[2].toLowerCase()[0];
+  const secondsPerUnit = unit === "m" ? 60 : unit === "h" ? 3600 : 1;
+  return Math.round(amount * secondsPerUnit * 1000);
 }
 
 function resolveRateLimitCooldownMs(message: string): number {
@@ -927,8 +920,11 @@ export async function runWithModelFallback<T>(params: {
         code: described.code,
       });
       if (described.reason === "rate_limit") {
-        const cooldownMs = resolveRateLimitCooldownMs(described.message);
-        setCandidateCooldown(candidate.provider, candidate.model, cooldownMs);
+        const cooldownMs = setCandidateCooldown(
+          candidate.provider,
+          candidate.model,
+          resolveRateLimitCooldownMs(described.message),
+        );
         logWarn(
           `model fallback cooldown set for ${candidate.provider}/${candidate.model}: ${Math.ceil(cooldownMs / 1000)}s`,
         );
