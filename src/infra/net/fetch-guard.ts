@@ -65,6 +65,52 @@ function stripSensitiveHeadersForCrossOriginRedirect(init?: RequestInit): Reques
   return { ...init, headers };
 }
 
+// Backport of upstream GHSA-qx8j-g322-qj6m (fixed tree d7c3210cd6f): never replay a
+// request body to another origin, and follow browser method rewriting on redirects.
+function dropBodyHeaders(headers?: HeadersInit): HeadersInit | undefined {
+  if (!headers) {
+    return headers;
+  }
+  const nextHeaders = new Headers(headers);
+  nextHeaders.delete("content-encoding");
+  nextHeaders.delete("content-language");
+  nextHeaders.delete("content-length");
+  nextHeaders.delete("content-location");
+  nextHeaders.delete("content-type");
+  nextHeaders.delete("transfer-encoding");
+  return nextHeaders;
+}
+
+function rewriteRedirectInitForMethod(params: {
+  init?: RequestInit;
+  status: number;
+}): RequestInit | undefined {
+  const { init, status } = params;
+  if (!init) {
+    return init;
+  }
+  const currentMethod = init.method?.toUpperCase() ?? "GET";
+  const shouldForceGet =
+    status === 303
+      ? currentMethod !== "GET" && currentMethod !== "HEAD"
+      : (status === 301 || status === 302) && currentMethod === "POST";
+  if (!shouldForceGet) {
+    return init;
+  }
+  return { ...init, method: "GET", body: undefined, headers: dropBodyHeaders(init.headers) };
+}
+
+function rewriteRedirectInitForCrossOrigin(init?: RequestInit): RequestInit | undefined {
+  if (!init) {
+    return init;
+  }
+  const currentMethod = init.method?.toUpperCase() ?? "GET";
+  if (currentMethod === "GET" || currentMethod === "HEAD") {
+    return init;
+  }
+  return { ...init, body: undefined, headers: dropBodyHeaders(init.headers) };
+}
+
 function buildAbortSignal(params: { timeoutMs?: number; signal?: AbortSignal }): {
   signal?: AbortSignal;
   cleanup: () => void;
@@ -184,7 +230,9 @@ export async function fetchWithSsrFGuard(params: GuardedFetchOptions): Promise<G
           throw new Error("Redirect loop detected");
         }
         visited.add(nextUrl);
+        currentInit = rewriteRedirectInitForMethod({ init: currentInit, status: response.status });
         if (new URL(nextUrl).origin !== parsedUrl.origin) {
+          currentInit = rewriteRedirectInitForCrossOrigin(currentInit);
           // Once stripped, headers stay stripped for every later hop.
           currentInit = stripSensitiveHeadersForCrossOriginRedirect(currentInit);
         }
