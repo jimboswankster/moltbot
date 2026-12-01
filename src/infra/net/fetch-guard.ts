@@ -29,9 +29,40 @@ export type GuardedFetchResult = {
 };
 
 const DEFAULT_MAX_REDIRECTS = 3;
+// Backport of upstream GHSA-6mgf-v5j7-45cr / GHSA-qx8j-g322-qj6m: only these
+// headers survive a redirect to another origin; credentials and custom headers drop.
+const CROSS_ORIGIN_REDIRECT_SAFE_HEADERS = new Set([
+  "accept",
+  "accept-encoding",
+  "accept-language",
+  "cache-control",
+  "content-language",
+  "content-type",
+  "if-match",
+  "if-modified-since",
+  "if-none-match",
+  "if-unmodified-since",
+  "pragma",
+  "range",
+  "user-agent",
+]);
 
 function isRedirectStatus(status: number): boolean {
   return status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
+}
+
+function stripSensitiveHeadersForCrossOriginRedirect(init?: RequestInit): RequestInit | undefined {
+  if (!init?.headers) {
+    return init;
+  }
+  const incoming = new Headers(init.headers);
+  const headers = new Headers();
+  for (const [key, value] of incoming.entries()) {
+    if (CROSS_ORIGIN_REDIRECT_SAFE_HEADERS.has(key.toLowerCase())) {
+      headers.set(key, value);
+    }
+  }
+  return { ...init, headers };
 }
 
 function buildAbortSignal(params: { timeoutMs?: number; signal?: AbortSignal }): {
@@ -97,6 +128,7 @@ export async function fetchWithSsrFGuard(params: GuardedFetchOptions): Promise<G
   const visited = new Set<string>();
   let currentUrl = params.url;
   let redirectCount = 0;
+  let currentInit = params.init;
 
   while (true) {
     let parsedUrl: URL;
@@ -127,7 +159,7 @@ export async function fetchWithSsrFGuard(params: GuardedFetchOptions): Promise<G
       }
 
       const init: RequestInit & { dispatcher?: Dispatcher } = {
-        ...(params.init ? { ...params.init } : {}),
+        ...(currentInit ? { ...currentInit } : {}),
         redirect: "manual",
         ...(dispatcher ? { dispatcher } : {}),
         ...(signal ? { signal } : {}),
@@ -152,6 +184,10 @@ export async function fetchWithSsrFGuard(params: GuardedFetchOptions): Promise<G
           throw new Error("Redirect loop detected");
         }
         visited.add(nextUrl);
+        if (new URL(nextUrl).origin !== parsedUrl.origin) {
+          // Once stripped, headers stay stripped for every later hop.
+          currentInit = stripSensitiveHeadersForCrossOriginRedirect(currentInit);
+        }
         void response.body?.cancel();
         await closeDispatcher(dispatcher);
         currentUrl = nextUrl;
