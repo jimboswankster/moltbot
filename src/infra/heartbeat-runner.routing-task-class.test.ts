@@ -7,12 +7,12 @@ import { telegramPlugin } from "../../extensions/telegram/src/channel.js";
 import { setTelegramRuntime } from "../../extensions/telegram/src/runtime.js";
 import { whatsappPlugin } from "../../extensions/whatsapp/src/channel.js";
 import { setWhatsAppRuntime } from "../../extensions/whatsapp/src/runtime.js";
+import { decideDeterministicRoute, extractRoutingHints } from "../agents/deterministic-router.js";
 import * as replyModule from "../auto-reply/reply.js";
 import { resolveMainSessionKey } from "../config/sessions.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
 import { createPluginRuntime } from "../plugins/runtime/index.js";
 import { createTestRegistry } from "../test-utils/channel-plugins.js";
-import { decideDeterministicRoute, extractRoutingHints } from "../agents/deterministic-router.js";
 import { runHeartbeatOnce } from "./heartbeat-runner.js";
 import { resetSystemEventsForTest } from "./system-events.js";
 
@@ -146,6 +146,8 @@ describe("runHeartbeatOnce - routing task class", () => {
           id: "heartbeat",
           enabled: true,
           if: { taskClassesAny: ["heartbeat"] },
+          // Policy JSON shape; this object is never awaited.
+          // oxlint-disable-next-line unicorn/no-thenable
           then: { workerModel: "local-dgx/nemotron-nano-worker" },
         },
       ],
