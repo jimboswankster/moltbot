@@ -752,6 +752,9 @@ export async function runHeartbeatOnce(opts: {
     To: sender,
     Provider: hasExecCompletion ? "exec-event" : hasCronEvents ? "cron-event" : "heartbeat",
     SessionKey: sessionKey,
+    // Trusted routing hint: heartbeat runs ignore prompt text for routing, so without
+    // this the deterministic router replaces heartbeat.model with the worker default.
+    RoutingTaskClass: "heartbeat",
   };
   if (!visibility.showAlerts && !visibility.showOk && !visibility.useIndicator) {
     emitHeartbeatEvent({
@@ -854,7 +857,7 @@ export async function runHeartbeatOnce(opts: {
         .filter(Boolean)
         .join("\n");
       const escalatedResult = await getReplyFromConfig(
-        { ...ctx, Body: escalationBody },
+        { ...ctx, Body: escalationBody, RoutingTaskClass: "heartbeat-escalation" },
         { isHeartbeat: true, heartbeatModelOverride: escalation.model },
         cfg,
       );
