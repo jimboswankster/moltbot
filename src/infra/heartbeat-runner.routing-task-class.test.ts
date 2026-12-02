@@ -14,7 +14,7 @@ import { setActivePluginRegistry } from "../plugins/runtime.js";
 import { createPluginRuntime } from "../plugins/runtime/index.js";
 import { createTestRegistry } from "../test-utils/channel-plugins.js";
 import { runHeartbeatOnce } from "./heartbeat-runner.js";
-import { resetSystemEventsForTest } from "./system-events.js";
+import { enqueueSystemEvent, resetSystemEventsForTest } from "./system-events.js";
 
 // Avoid pulling optional runtime deps during isolated runs.
 vi.mock("jiti", () => ({ createJiti: () => () => ({}) }));
@@ -129,6 +129,47 @@ describe("runHeartbeatOnce - routing task class", () => {
       );
       expect(replySpy.mock.calls[1]?.[0]).toEqual(
         expect.objectContaining({ RoutingTaskClass: "heartbeat-escalation" }),
+      );
+    } finally {
+      replySpy.mockRestore();
+      await cleanup();
+    }
+  });
+
+  // Event wakes that reach the model share the heartbeat context, so they must carry
+  // the same tag (cron desk-route wakes are queued without a model call).
+  it.each([
+    {
+      name: "exec-event wake",
+      reason: "exec-event",
+      event: "Exec finished (exit 0): build done",
+      provider: "exec-event",
+    },
+    {
+      name: "cron-main-session wake",
+      reason: "cron-main-session:morning-brief",
+      event: "[BRIEF] Deliver to user-facing lane.",
+      provider: "heartbeat",
+    },
+  ])("tags the $name as a heartbeat run", async ({ reason, event, provider }) => {
+    const { cfg, tmpDir, cleanup } = await setupHeartbeatConfig();
+    process.env.OPENCLAW_WORKSPACE_ROOT = tmpDir;
+    const replySpy = vi.spyOn(replyModule, "getReplyFromConfig");
+    const sendWhatsApp = vi.fn().mockResolvedValue({ messageId: "m1", toJid: "jid" });
+    replySpy.mockResolvedValueOnce([{ text: "Relayed." }]);
+
+    try {
+      enqueueSystemEvent(event, { sessionKey: resolveMainSessionKey(cfg) });
+      const result = await runHeartbeatOnce({
+        cfg,
+        reason,
+        deps: { ...baseDeps, sendWhatsApp, nowMs: () => Date.now() },
+      });
+
+      expect(result.status).toBe("ran");
+      expect(replySpy).toHaveBeenCalledTimes(1);
+      expect(replySpy.mock.calls[0]?.[0]).toEqual(
+        expect.objectContaining({ Provider: provider, RoutingTaskClass: "heartbeat" }),
       );
     } finally {
       replySpy.mockRestore();
