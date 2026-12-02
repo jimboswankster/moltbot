@@ -137,7 +137,8 @@ describe("runHeartbeatOnce - routing task class", () => {
   });
 
   // Event wakes that reach the model share the heartbeat context, so they must carry
-  // the same tag (cron desk-route wakes are queued without a model call).
+  // the same tag. A cron desk-route wake with pending events is queued without a model
+  // call; one with no pending events runs as a plain heartbeat (tagged heartbeat).
   it.each([
     {
       name: "exec-event wake",
