@@ -29,9 +29,86 @@ export type GuardedFetchResult = {
 };
 
 const DEFAULT_MAX_REDIRECTS = 3;
+// Backport of upstream GHSA-6mgf-v5j7-45cr / GHSA-qx8j-g322-qj6m: only these
+// headers survive a redirect to another origin; credentials and custom headers drop.
+const CROSS_ORIGIN_REDIRECT_SAFE_HEADERS = new Set([
+  "accept",
+  "accept-encoding",
+  "accept-language",
+  "cache-control",
+  "content-language",
+  "content-type",
+  "if-match",
+  "if-modified-since",
+  "if-none-match",
+  "if-unmodified-since",
+  "pragma",
+  "range",
+  "user-agent",
+]);
 
 function isRedirectStatus(status: number): boolean {
   return status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
+}
+
+function stripSensitiveHeadersForCrossOriginRedirect(init?: RequestInit): RequestInit | undefined {
+  if (!init?.headers) {
+    return init;
+  }
+  const incoming = new Headers(init.headers);
+  const headers = new Headers();
+  for (const [key, value] of incoming.entries()) {
+    if (CROSS_ORIGIN_REDIRECT_SAFE_HEADERS.has(key.toLowerCase())) {
+      headers.set(key, value);
+    }
+  }
+  return { ...init, headers };
+}
+
+// Backport of upstream GHSA-qx8j-g322-qj6m (fixed tree d7c3210cd6f): never replay a
+// request body to another origin, and follow browser method rewriting on redirects.
+function dropBodyHeaders(headers?: HeadersInit): HeadersInit | undefined {
+  if (!headers) {
+    return headers;
+  }
+  const nextHeaders = new Headers(headers);
+  nextHeaders.delete("content-encoding");
+  nextHeaders.delete("content-language");
+  nextHeaders.delete("content-length");
+  nextHeaders.delete("content-location");
+  nextHeaders.delete("content-type");
+  nextHeaders.delete("transfer-encoding");
+  return nextHeaders;
+}
+
+function rewriteRedirectInitForMethod(params: {
+  init?: RequestInit;
+  status: number;
+}): RequestInit | undefined {
+  const { init, status } = params;
+  if (!init) {
+    return init;
+  }
+  const currentMethod = init.method?.toUpperCase() ?? "GET";
+  const shouldForceGet =
+    status === 303
+      ? currentMethod !== "GET" && currentMethod !== "HEAD"
+      : (status === 301 || status === 302) && currentMethod === "POST";
+  if (!shouldForceGet) {
+    return init;
+  }
+  return { ...init, method: "GET", body: undefined, headers: dropBodyHeaders(init.headers) };
+}
+
+function rewriteRedirectInitForCrossOrigin(init?: RequestInit): RequestInit | undefined {
+  if (!init) {
+    return init;
+  }
+  const currentMethod = init.method?.toUpperCase() ?? "GET";
+  if (currentMethod === "GET" || currentMethod === "HEAD") {
+    return init;
+  }
+  return { ...init, body: undefined, headers: dropBodyHeaders(init.headers) };
 }
 
 function buildAbortSignal(params: { timeoutMs?: number; signal?: AbortSignal }): {
@@ -97,6 +174,7 @@ export async function fetchWithSsrFGuard(params: GuardedFetchOptions): Promise<G
   const visited = new Set<string>();
   let currentUrl = params.url;
   let redirectCount = 0;
+  let currentInit = params.init;
 
   while (true) {
     let parsedUrl: URL;
@@ -127,7 +205,7 @@ export async function fetchWithSsrFGuard(params: GuardedFetchOptions): Promise<G
       }
 
       const init: RequestInit & { dispatcher?: Dispatcher } = {
-        ...(params.init ? { ...params.init } : {}),
+        ...(currentInit ? { ...currentInit } : {}),
         redirect: "manual",
         ...(dispatcher ? { dispatcher } : {}),
         ...(signal ? { signal } : {}),
@@ -152,6 +230,12 @@ export async function fetchWithSsrFGuard(params: GuardedFetchOptions): Promise<G
           throw new Error("Redirect loop detected");
         }
         visited.add(nextUrl);
+        currentInit = rewriteRedirectInitForMethod({ init: currentInit, status: response.status });
+        if (new URL(nextUrl).origin !== parsedUrl.origin) {
+          currentInit = rewriteRedirectInitForCrossOrigin(currentInit);
+          // Once stripped, headers stay stripped for every later hop.
+          currentInit = stripSensitiveHeadersForCrossOriginRedirect(currentInit);
+        }
         void response.body?.cancel();
         await closeDispatcher(dispatcher);
         currentUrl = nextUrl;
