@@ -803,7 +803,8 @@ export async function runHeartbeatOnce(opts: {
         channel: delivery.channel,
         to: delivery.to,
         accountId: delivery.accountId ?? null,
-        hasMedia: mediaUrls.length > 0,
+        // The ack payload is text only; `mediaUrls` is not in scope on this path.
+        hasMedia: false,
         cronKind: cronReason.kind,
         cronJobId: cronReason.cronJobId,
         cronRunId: cronReason.cronRunId,
